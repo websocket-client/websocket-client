@@ -399,9 +399,8 @@ class WebSocket:
                 and self.handshake_response.status in SUPPORTED_REDIRECT_STATUSES
             ):
                 raise WebSocketException("Redirect limit exhausted")
-            if self.handshake_response is not None:
-                self.deflate = self.handshake_response.deflate
-                self.frame_buffer.rsv1_allowed = self.deflate is not None
+            self.deflate = self.handshake_response.deflate
+            self.frame_buffer.rsv1_allowed = self.deflate is not None
             self.connected = True
         except:
             if self.sock:

@@ -273,9 +273,8 @@ class deflate_session:
         compressed = self._compressor.compress(data) + self._compressor.flush(
             zlib.Z_SYNC_FLUSH
         )
-        if compressed.endswith(_EMPTY_BLOCK_TAIL):
-            compressed = compressed[: -len(_EMPTY_BLOCK_TAIL)]
-        return compressed
+        # A sync flush always ends with the empty block tail, which RFC 7692 strips.
+        return compressed[: -len(_EMPTY_BLOCK_TAIL)]
 
     def start_message(self, compressed: bool) -> None:
         """Note the first frame of a received message, whose RSV1 says if it is compressed."""

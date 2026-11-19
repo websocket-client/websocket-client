@@ -563,13 +563,13 @@ class SendTest(unittest.TestCase):
         )
         message = bytes(range(256)) * 8
         sock.send_binary(message)
-        (_, _, payload) = self.sent_messages(sock)[0]
+        _, _, payload = self.sent_messages(sock)[0]
         self.assertEqual(client_decompress(payload, wbits=9), message)
 
     def test_empty_message(self):
         sock = connected_socket(session=negotiated())
         sock.send("")
-        (rsv1, _, payload) = self.sent_messages(sock)[0]
+        rsv1, _, payload = self.sent_messages(sock)[0]
         self.assertEqual(rsv1, 1)
         self.assertEqual(client_decompress(payload), b"")
 
@@ -585,7 +585,7 @@ class SendTest(unittest.TestCase):
     def test_binary_str_payload_matches_the_uncompressed_bytes(self):
         sock = connected_socket(session=negotiated())
         sock.send("\xe9", ABNF.OPCODE_BINARY)
-        (_, _, payload) = self.sent_messages(sock)[0]
+        _, _, payload = self.sent_messages(sock)[0]
         self.assertEqual(client_decompress(payload), b"\xe9")
 
     def test_concurrent_sends_reach_the_socket_in_compression_order(self):
