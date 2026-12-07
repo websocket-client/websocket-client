@@ -5,7 +5,7 @@ import time
 from typing import Any, Callable, List, Optional, Tuple, Union
 
 from ._logging import debug, error, info, warning
-from ._abnf import ABNF
+from ._abnf import ABNF, STATUS_GOING_AWAY, STATUS_NORMAL
 from ._core import WebSocket, getdefaulttimeout
 from ._exceptions import (
     WebSocketConnectionClosedException,
@@ -608,7 +608,12 @@ class WebSocketApp:
                     assert dispatcher is not None
                     dispatcher.reconnect(reconnect, initialize_socket)
             else:
-                error(f"{e} - goodbye")
+                # A normal or going-away close from the peer is not an error.
+                close_status_code, _ = self._parse_close_frame(close_frame)
+                if close_status_code in (STATUS_NORMAL, STATUS_GOING_AWAY):
+                    info(f"{e} - goodbye")
+                else:
+                    error(f"{e} - goodbye")
                 teardown(close_frame)
             return self.has_errored
 
