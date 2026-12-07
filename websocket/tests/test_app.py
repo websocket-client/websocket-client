@@ -1026,6 +1026,29 @@ class WebSocketAppUnitTests(unittest.TestCase):
                 self._assert_run_forever_cleanup(app, sock)
                 app.on_close.assert_called_once_with(app, 1000, "goodbye")
 
+    def test_run_forever_normal_close_is_not_logged_as_error(self):
+        for code, level in ((1000, "INFO"), (1001, "INFO"), (1011, "ERROR")):
+            with self.subTest(code=code):
+                app = self._build_app()
+                sock = mock.Mock()
+                frame = ABNF(
+                    fin=1, opcode=ABNF.OPCODE_CLOSE, data=struct.pack("!H", code)
+                )
+                sock.recv_data_frame.return_value = (frame.opcode, frame)
+
+                def read_once(sock, read_callback, check_callback=None):
+                    return read_callback()
+
+                with (
+                    mock.patch("websocket._app.WebSocket", return_value=sock),
+                    mock.patch("websocket._app.Dispatcher.read", side_effect=read_once),
+                    self.assertLogs("websocket", level="INFO") as captured,
+                ):
+                    app.run_forever(reconnect=0)
+
+                goodbye = [r for r in captured.records if "goodbye" in r.getMessage()]
+                self.assertEqual([r.levelname for r in goodbye], [level])
+
     def test_run_forever_propagates_system_exit(self):
         for custom_dispatcher in (False, True):
             with self.subTest(custom_dispatcher=custom_dispatcher):
