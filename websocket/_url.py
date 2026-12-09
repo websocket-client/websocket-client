@@ -118,6 +118,12 @@ def _is_no_proxy_host(hostname: str, no_proxy: Optional[list[str]]) -> bool:
     # silently bypass the proxy. urllib skips empty entries the same way.
     no_proxy = [entry for entry in no_proxy or [] if entry.lstrip(".")]
 
+    # Host names are case-insensitive (RFC 4343); urllib compares them in
+    # lower case too, so NO_PROXY=Internal.Example.com matches internal.example.com.
+    if isinstance(hostname, str):
+        hostname = hostname.lower()
+    no_proxy = [entry.lower() for entry in no_proxy]
+
     if "*" in no_proxy:
         return True
     if hostname in no_proxy:
