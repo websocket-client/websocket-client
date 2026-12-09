@@ -208,6 +208,19 @@ class HttpTest(unittest.TestCase):
                         "Proxy-Authorization: Basic dXNlcjpwYXNz\r\n\r\n",
                     )
 
+    def test_tunnel_auth_empty_password(self):
+        # RFC 7617 requires the colon even when the password is empty
+        for auth in (("user", ""), ("user", None)):
+            with self.subTest(auth=auth):
+                sock = SockMock()
+                sock.add_packet(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                _tunnel(sock, "example.com", 443, auth)
+                self.assertIn(
+                    # base64("user:")
+                    "Proxy-Authorization: Basic dXNlcjo=\r\n",
+                    b"".join(sock.sent).decode("ascii"),
+                )
+
     def test_connect(self):
         # Test proxy error handling without requiring internet - using fast local addresses and short timeouts
         if HAVE_PYTHON_SOCKS:
