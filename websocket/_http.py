@@ -419,9 +419,9 @@ def _tunnel(sock: socket.socket, host: str, port: int, auth: Any) -> socket.sock
 
     # TODO: support digest auth.
     if auth and auth[0]:
-        auth_str = auth[0]
-        if auth[1]:
-            auth_str += f":{auth[1]}"
+        # RFC 7617: user-pass = user-id ":" password. The colon is required
+        # even when the password is empty (e.g. http://token@proxy:3128).
+        auth_str = f"{auth[0]}:{auth[1] or ''}"
         encoded_str = base64encode(auth_str.encode()).strip().decode().replace("\n", "")
         connect_header += f"Proxy-Authorization: Basic {encoded_str}\r\n"
     connect_header += "\r\n"
