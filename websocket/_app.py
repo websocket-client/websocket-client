@@ -130,7 +130,8 @@ class WebSocketApp:
             on_data has 4 argument.
             The 1st argument is this class object.
             The 2nd argument is utf-8 string which we get from the server.
-            The 3rd argument is data type. ABNF.OPCODE_TEXT or ABNF.OPCODE_BINARY will be came.
+            The 3rd argument is the message opcode, or ABNF.OPCODE_CONT
+            for continuation frames when on_cont_message is set.
             The 4th argument is continue flag. If 0, the data continue
         keep_running: bool
             This parameter is obsolete and ignored.
@@ -516,7 +517,7 @@ class WebSocketApp:
                 data = frame.data
                 if op_code == ABNF.OPCODE_TEXT and not skip_utf8_validation:
                     data = data.decode("utf-8")
-                self._callback(self.on_data, data, frame.opcode, True)
+                self._callback(self.on_data, data, op_code, bool(frame.fin))
                 self._callback(self.on_message, data)
 
             return True

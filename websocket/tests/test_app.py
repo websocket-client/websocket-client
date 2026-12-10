@@ -11,6 +11,7 @@ from unittest import mock
 
 import websocket as ws
 from websocket._abnf import ABNF
+from websocket.tests._fakes import FakePeer
 
 """
 test_app.py
@@ -59,6 +60,36 @@ class WebSocketAppTest(unittest.TestCase):
 
     def close(self):
         pass
+
+    def test_on_data_fragmented_binary_message(self):
+        for stream_fragments in (True, False):
+            with self.subTest(stream_fragments=stream_fragments):
+                peer = FakePeer()
+                self.addCleanup(peer.close)
+                peer.send_frame(ABNF.OPCODE_BINARY, b"a", fin=0)
+                peer.send_frame(ABNF.OPCODE_CONT, b"b", fin=0)
+                peer.send_frame(ABNF.OPCODE_CONT, b"c", fin=1)
+                peer.send_frame(ABNF.OPCODE_CLOSE, struct.pack("!H", 1000))
+
+                on_data = mock.Mock()
+                app = ws.WebSocketApp(
+                    "ws://localhost",
+                    socket=peer.client,
+                    on_data=on_data,
+                    on_cont_message=mock.Mock() if stream_fragments else None,
+                )
+                with mock.patch("websocket._core.handshake", return_value=None):
+                    app.run_forever()
+
+                if stream_fragments:
+                    expected = [
+                        mock.call(app, b"a", ABNF.OPCODE_BINARY, False),
+                        mock.call(app, b"b", ABNF.OPCODE_CONT, False),
+                        mock.call(app, b"c", ABNF.OPCODE_CONT, True),
+                    ]
+                else:
+                    expected = [mock.call(app, b"abc", ABNF.OPCODE_BINARY, True)]
+                self.assertEqual(on_data.call_args_list, expected)
 
     @unittest.skipUnless(
         TEST_WITH_LOCAL_SERVER, "Tests using local websocket server are disabled"
