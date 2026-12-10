@@ -105,6 +105,14 @@ def _is_address_in_network(ip: str, net: str) -> bool:
         return False
 
 
+def _lower_host(host: str) -> str:
+    # Keep the case of an IPv6 zone id ("fe80::1%eth0"): it names a network
+    # interface, and interface names are case-sensitive (on Linux, "lo" and
+    # "LO" are different interfaces). urllib.parse's hostname does the same.
+    address, percent, zone = host.partition("%")
+    return address.lower() + percent + zone
+
+
 def _is_no_proxy_host(hostname: str, no_proxy: Optional[list[str]]) -> bool:
     if not no_proxy:
         if v := os.environ.get("no_proxy", os.environ.get("NO_PROXY", "")).replace(
@@ -121,8 +129,8 @@ def _is_no_proxy_host(hostname: str, no_proxy: Optional[list[str]]) -> bool:
     # Host names are case-insensitive (RFC 4343); urllib compares them in
     # lower case too, so NO_PROXY=Internal.Example.com matches internal.example.com.
     if isinstance(hostname, str):
-        hostname = hostname.lower()
-    no_proxy = [entry.lower() for entry in no_proxy]
+        hostname = _lower_host(hostname)
+    no_proxy = [_lower_host(entry) for entry in no_proxy]
 
     if "*" in no_proxy:
         return True
