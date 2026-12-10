@@ -483,6 +483,39 @@ class UtilsTest(unittest.TestCase):
 
 
 class HandshakeTest(unittest.TestCase):
+    def test_handshake_sends_whole_request_on_partial_send(self):
+        class PartialSendSock(SockMock):
+            # Accept at most 10 bytes per send() call, like a socket
+            # whose send buffer is nearly full.
+            def send(self, data):
+                self.sent.append(data[:10])
+                return min(len(data), 10)
+
+        sock = PartialSendSock()
+        sock.add_packet(
+            b"HTTP/1.1 101 Switching Protocols\r\n"
+            b"Connection: Upgrade\r\n"
+            b"Upgrade: websocket\r\n"
+            b"Sec-WebSocket-Accept: Kxep+hNu9n51529fGidYu7a3wO0=\r\n\r\n"
+        )
+        with mock.patch(
+            "websocket._handshake._create_sec_websocket_key",
+            return_value="c6b8hTg4EeGb2gQMztV1/g==",
+        ):
+            ws._handshake.handshake(
+                sock,
+                "ws://example.com/",
+                "example.com",
+                80,
+                "/",
+                header={"Authorization": "Bearer " + "x" * 1000},
+                cookie="",
+            )
+        request = b"".join(sock.sent)
+        self.assertTrue(request.startswith(b"GET / HTTP/1.1\r\n"))
+        self.assertIn(b"Authorization: Bearer " + b"x" * 1000 + b"\r\n", request)
+        self.assertTrue(request.endswith(b"\r\n\r\n"))
+
     def test_connect_ignores_invalid_cookie(self):
         sock = SockMock()
         sock.add_packet(

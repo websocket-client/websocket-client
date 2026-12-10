@@ -73,7 +73,12 @@ def handshake(
     headers, key = _get_handshake_headers(resource, url, hostname, port, options)
 
     header_str = "\r\n".join(headers)
-    send(sock, header_str)
+    # send() makes a single socket send call, which may write only part of
+    # the request (e.g. large Authorization or Cookie headers on a socket
+    # with a timeout). Loop until all of it is written, as send_frame() does.
+    data = header_str.encode("utf-8")
+    while data:
+        data = data[send(sock, data) :]
     dump("request header", header_str)
 
     status, resp = _get_resp_headers(sock)
