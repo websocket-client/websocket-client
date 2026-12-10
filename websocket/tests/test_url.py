@@ -211,6 +211,22 @@ class IsNoProxyHostTest(unittest.TestCase):
         os.environ["no_proxy"] = "my.websocket.org, .websocket.org"
         self.assertTrue(_is_no_proxy_host("any.websocket.org", None))
 
+    def test_hostname_match_case_insensitive(self):
+        self.assertTrue(_is_no_proxy_host("my.websocket.org", ["My.WebSocket.ORG"]))
+        self.assertTrue(_is_no_proxy_host("My.WebSocket.org", ["my.websocket.org"]))
+        self.assertTrue(_is_no_proxy_host("my.websocket.org", [".WebSocket.org"]))
+        self.assertTrue(_is_no_proxy_host("my.websocket.org", ["WEBSOCKET.ORG"]))
+        self.assertFalse(_is_no_proxy_host("my.websocket.org", ["Other.WebSocket.org"]))
+        os.environ["no_proxy"] = "My.WebSocket.org"
+        self.assertTrue(_is_no_proxy_host("my.websocket.org", None))
+
+    def test_hostname_match_case_insensitive_keeps_ipv6_zone_case(self):
+        self.assertTrue(_is_no_proxy_host("fe80::1%eth0", ["FE80::1%eth0"]))
+        self.assertTrue(_is_no_proxy_host("FE80::1%eth0", ["fe80::1%eth0"]))
+        # The zone id names an interface; interface names are case-sensitive.
+        self.assertFalse(_is_no_proxy_host("fe80::1%lo", ["fe80::1%LO"]))
+        self.assertFalse(_is_no_proxy_host("fe80::1%LO", ["fe80::1%lo"]))
+
     def test_hostname_match_domain_leading_dot_no_substring_match(self):
         # A ".domain" entry must match the domain and its subdomains only,
         # not an unrelated host that happens to end with the same substring.
