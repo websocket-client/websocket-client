@@ -12,7 +12,7 @@ from unittest import mock
 import websocket as ws
 from websocket._abnf import ABNF
 from websocket._cookiejar import SimpleCookieJar
-from websocket.tests._fakes import HeaderSockMock, SockMock
+from websocket.tests._fakes import FakeClock, HeaderSockMock, SockMock
 from websocket._exceptions import (
     WebSocketBadStatusException,
     WebSocketAddressException,
@@ -836,6 +836,41 @@ class WebSocketCoreUnitTests(unittest.TestCase):
 
         fake_socket.close.assert_called_once_with()
         self.assertIsNone(sock.sock)
+
+    def test_close_uses_one_timeout_for_header_and_payload(self):
+        # The header and payload each take two seconds. If the header
+        # consumes the entire budget, don't even start the payload read.
+        for timeout, reads, elapsed in ((0, 0, 0), (2, 1, 2), (3, 2, 3), (None, 2, 4)):
+            with self.subTest(timeout=timeout):
+                clock = FakeClock()
+                client = ws.WebSocket()
+                client.connected = True
+                sock = client.sock = mock.Mock()
+                sock.send.side_effect = len
+                sock.gettimeout.return_value = 10
+                sock._closed = False
+
+                def recv(size):
+                    remaining = sock.settimeout.call_args.args[0]
+                    if remaining is not None and remaining < 2:
+                        clock.sleep(remaining)
+                        raise socket.timeout()
+                    clock.sleep(2)
+                    return b"\x88\x02" if sock.recv.call_count == 1 else b"\x03\xe8"
+
+                sock.recv.side_effect = recv
+                with mock.patch("websocket._core.time", clock):
+                    client.close(timeout=timeout)
+
+                self.assertEqual(sock.recv.call_count, reads)
+                self.assertEqual(sum(clock.sleeps), elapsed)
+                if timeout is None:
+                    self.assertEqual(client.close_frame.data, b"\x03\xe8")
+                else:
+                    self.assertIsNone(client.close_frame)
+                sock.settimeout.assert_called_with(10)
+                sock.close.assert_called_once_with()
+                self.assertIsNone(client.sock)
 
     def test_concurrent_close_keeps_close_handshake(self):
         """A second close() while another thread waits for the peer's close

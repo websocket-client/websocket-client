@@ -169,6 +169,7 @@ class WebSocket:
         # True while close() waits for the peer's close frame, so a concurrent
         # close() does not tear the socket down underneath it.
         self._closing = False
+        self._close_deadline: Optional[float] = None
         self.get_mask_key = get_mask_key
         # These buffer over the build-up of a single frame.
         self.frame_buffer = frame_buffer(self._recv, skip_utf8_validation)
@@ -654,9 +655,14 @@ class WebSocket:
             if self.sock is None:
                 return
             sock_timeout = self.sock.gettimeout()
-            self.sock.settimeout(timeout)
-            start_time = time.time()
-            while timeout is None or time.time() - start_time < timeout:
+            if timeout is None:
+                self.sock.settimeout(None)
+            else:
+                self._close_deadline = time.monotonic() + timeout
+            while (
+                self._close_deadline is None
+                or time.monotonic() < self._close_deadline
+            ):
                 try:
                     frame = self.recv_frame()
                     if frame.opcode != ABNF.OPCODE_CLOSE:
@@ -682,6 +688,7 @@ class WebSocket:
         except:
             pass
         finally:
+            self._close_deadline = None
             self._closing = False
 
         self.shutdown()
@@ -726,6 +733,13 @@ class WebSocket:
     def _recv(self, bufsize):
         if self.sock is None:
             raise WebSocketConnectionClosedException("Connection is closed")
+        # A single frame can require several reads during the close handshake.
+        deadline = self._close_deadline
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise WebSocketTimeoutException("close timed out")
+            self.sock.settimeout(remaining)
         try:
             return recv(self.sock, bufsize)
         except WebSocketConnectionClosedException:
