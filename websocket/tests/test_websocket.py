@@ -12,7 +12,7 @@ from unittest import mock
 import websocket as ws
 from websocket._abnf import ABNF
 from websocket._cookiejar import SimpleCookieJar
-from websocket.tests._fakes import HeaderSockMock, SockMock
+from websocket.tests._fakes import FakeClock, HeaderSockMock, SockMock
 from websocket._exceptions import (
     WebSocketBadStatusException,
     WebSocketAddressException,
@@ -836,6 +836,31 @@ class WebSocketCoreUnitTests(unittest.TestCase):
 
         fake_socket.close.assert_called_once_with()
         self.assertIsNone(sock.sock)
+
+    def test_close_uses_one_timeout_for_header_and_payload(self):
+        clock = FakeClock()
+        client = ws.WebSocket()
+        client.connected = True
+        sock = client.sock = mock.Mock()
+        sock.send.side_effect = len
+        sock.gettimeout.return_value = 10
+        sock._closed = False
+
+        def recv(size):
+            # Both parts take two seconds, longer together than the deadline.
+            remaining = sock.settimeout.call_args.args[0]
+            clock.sleep(min(2, remaining))
+            if remaining < 2:
+                raise socket.timeout()
+            return b"\x88\x02" if sock.recv.call_count == 1 else b"\x03\xe8"
+
+        sock.recv.side_effect = recv
+        with mock.patch("websocket._core.time", clock):
+            client.close(timeout=3)
+
+        self.assertEqual(sum(clock.sleeps), 3)
+        self.assertIsNone(client.close_frame)
+        sock.close.assert_called_once_with()
 
     def test_concurrent_close_keeps_close_handshake(self):
         """A second close() while another thread waits for the peer's close
