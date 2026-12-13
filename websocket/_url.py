@@ -69,6 +69,13 @@ def parse_url(url: str) -> tuple:
     if parsed.query:
         resource += f"?{parsed.query}"
 
+    # The resource goes verbatim into the handshake request line. A space
+    # or control character in it (for example from a server-supplied
+    # redirect Location) would break request-line framing, so reject it
+    # here; percent-encoded forms remain valid.
+    if any(ord(char) <= 0x20 or ord(char) == 0x7F for char in resource):
+        raise ValueError("resource contains invalid characters")
+
     return hostname, port, resource, is_secure
 
 

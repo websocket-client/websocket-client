@@ -121,6 +121,20 @@ class UrlTest(unittest.TestCase):
         self.assertEqual(p[2], "/r")
         self.assertEqual(p[3], True)
 
+    def test_parse_url_rejects_bad_resource(self):
+        # A space or control in the path/query would break handshake
+        # request-line framing; percent-encoded forms stay valid.
+        for url in [
+            "ws://www.example.com/a b",
+            "ws://www.example.com/a HTTP/1.1",
+            "ws://www.example.com/a\x01b",
+            "ws://www.example.com/path?x=1 y=2",
+        ]:
+            with self.subTest(url=url):
+                self.assertRaises(ValueError, parse_url, url)
+        p = parse_url("ws://www.example.com/a%20b")
+        self.assertEqual(p[2], "/a%20b")
+
 
 class IsNoProxyHostTest(unittest.TestCase):
     def setUp(self):

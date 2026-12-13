@@ -86,6 +86,37 @@ def handshake(
     return handshake_response(status, resp, subproto, hostname)
 
 
+# RFC 9110 token characters, for header field names.
+_TOKEN_CHARS = frozenset(
+    "!#$%&'*+-.^_`|~"
+    "0123456789"
+    "abcdefghijklmnopqrstuvwxyz"
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+)
+
+
+def _validate_handshake_headers(resource: str, headers: list) -> None:
+    """Reject anything that would break handshake framing.
+
+    The resource goes verbatim into the request line, so it must not
+    contain a space or control character. Every header line must be a
+    valid field line: a token field name, a colon, and a value without
+    control characters (HTAB excepted). Without this, values derived
+    from a redirect target, subprotocol, cookie, origin, host or custom
+    header could inject extra header lines into the handshake.
+    """
+    if any(ord(char) <= 0x20 or ord(char) == 0x7F for char in resource):
+        raise ValueError(f"Invalid resource: {resource!r}")
+    for line in headers[1:]:
+        name, separator, value = line.partition(":")
+        if not separator or not name or any(c not in _TOKEN_CHARS for c in name):
+            raise ValueError(f"Invalid header name: {name!r}")
+        if any(
+            (ord(char) < 0x20 and char != "\t") or ord(char) == 0x7F for char in value
+        ):
+            raise ValueError(f"Invalid header value: {value!r}")
+
+
 def _pack_hostname(hostname: str) -> str:
     # IPv6 address
     if ":" in hostname:
@@ -162,6 +193,8 @@ def _get_handshake_headers(
 
     if cookie := "; ".join(filter(None, [server_cookie, client_cookie])):
         headers.append(f"Cookie: {cookie}")
+
+    _validate_handshake_headers(resource, headers)
 
     headers.extend(("", ""))
     return headers, key
