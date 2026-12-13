@@ -1,6 +1,9 @@
 ChangeLog
 ============
 
+- Unreleased
+  - Reject handshake header injection: validate the request resource and every handshake header line, so CR/LF or other controls in a redirect target, subprotocol, cookie, origin, host or custom header raise `ValueError` instead of injecting extra header lines
+
 - 1.10.0
   - Raise `WebSocketTimeoutException` instead of returning 0 when `send()` times out writing (91abd2d)
   - Close retry selectors in `send()`/`recv()` when registration or waiting fails (66dd6f1)

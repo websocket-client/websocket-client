@@ -751,6 +751,66 @@ class HandshakeTest(unittest.TestCase):
         )
         self.assertIn("Host: example.com", headers)
 
+    def test_handshake_rejects_header_injection(self):
+        # CR/LF or other controls in any value embedded in the handshake
+        # must not inject extra header lines.
+        bad_options = [
+            {"subprotocols": ["chat\r\nInjected: yes"]},
+            {"cookie": "a=b\r\nInjected: yes"},
+            {"origin": "https://example.com\r\nInjected: yes"},
+            {"host": "example.com\r\nInjected: yes"},
+            {"connection": "Connection: Upgrade\r\nInjected: yes"},
+            {"header": {"X-Test": "ok\r\nInjected: yes"}},
+            {"header": {"X-Test": "ok\nInjected: yes"}},
+            {"header": {"X-Test": "a\x00b"}},
+            {"header": ["X-Test: ok\r\nInjected: yes"]},
+            {"header": {"Bad Name": "v"}},
+            {"header": {"": "v"}},
+            {"header": ["garbage line"]},
+        ]
+        for options in bad_options:
+            with self.subTest(options=options):
+                self.assertRaises(
+                    ValueError,
+                    _get_handshake_headers,
+                    "/",
+                    "ws://example.com",
+                    "example.com",
+                    80,
+                    options,
+                )
+
+    def test_handshake_rejects_bad_resource(self):
+        # A space or control in the resource (for example from a redirect
+        # Location) would break request-line framing.
+        for resource in ["/a b", "/a HTTP/1.1", "/a\x01b", "/path?x=1 y=2"]:
+            with self.subTest(resource=resource):
+                self.assertRaises(
+                    ValueError,
+                    _get_handshake_headers,
+                    resource,
+                    "ws://example.com",
+                    "example.com",
+                    80,
+                    {},
+                )
+
+    def test_handshake_valid_headers_unchanged(self):
+        headers, _ = _get_handshake_headers(
+            "/chat?x=1",
+            "ws://example.com/chat?x=1",
+            "example.com",
+            80,
+            {
+                "subprotocols": ["chat"],
+                "cookie": "a=b; c=d",
+                "header": {"X-Test": "ok value\twith tab"},
+            },
+        )
+        self.assertEqual(headers[0], "GET /chat?x=1 HTTP/1.1")
+        self.assertIn("X-Test: ok value\twith tab", headers)
+        self.assertIn("Cookie: a=b; c=d", headers)
+
     def test_handshake_cookie_from_multiple_set_cookie(self):
         """Cookies received as two Set-Cookie headers must reach the next
         handshake's Cookie header uncontaminated (one per domain)."""
