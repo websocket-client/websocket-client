@@ -68,6 +68,5 @@ setup(
         ],
     },
     install_requires=install_requires,
-    packages=find_packages(),
-    package_data={"websocket.tests": ["data/*.txt"]},
+    packages=find_packages(exclude=["websocket.tests", "websocket.tests.*"]),
 )
