@@ -3,6 +3,7 @@
 import importlib
 import io
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -335,6 +336,35 @@ class AbnfPureUnitTests(unittest.TestCase):
         self.assertEqual(formatted_long[1], 0x7F)
         self.assertEqual(len(formatted_long[2:10]), 8)
         self.assertEqual(int.from_bytes(formatted_long[2:10], "big"), 66000)
+
+    def test_continuous_frame_joins_fragments_in_linear_time(self):
+        payload = b"x" * 1024
+
+        def join(count):
+            cont = continuous_frame(fire_cont_frame=False, skip_utf8_validation=False)
+            for i in range(count):
+                opcode = ABNF.OPCODE_CONT if i else ABNF.OPCODE_BINARY
+                frame = ABNF(fin=int(i == count - 1), opcode=opcode, data=payload)
+                cont.validate(frame)
+                cont.add(frame)
+            return cont.extract(frame)
+
+        def best_time(count):
+            times = []
+            for _ in range(3):
+                start = time.perf_counter()
+                join(count)
+                times.append(time.perf_counter() - start)
+            return min(times)
+
+        opcode, frame = join(1000)
+        self.assertEqual(opcode, ABNF.OPCODE_BINARY)
+        self.assertIs(type(frame.data), bytes)
+        self.assertEqual(frame.data, payload * 1000)
+
+        # Four times the fragments take about 4x as long, or 16x if every
+        # fragment copies the message received so far.
+        self.assertLess(best_time(4000), best_time(1000) * 8 + 0.1)
 
     def test_continuous_frame_invalid_utf8_raises(self):
         cont = continuous_frame(fire_cont_frame=False, skip_utf8_validation=False)
