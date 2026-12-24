@@ -480,7 +480,12 @@ class continuous_frame:
         else:
             if frame.opcode in (ABNF.OPCODE_TEXT, ABNF.OPCODE_BINARY):
                 self.recving_frames = frame.opcode
-            self.cont_data = [frame.opcode, frame.data]
+            data: Any = frame.data
+            if not self.is_fire(frame):
+                # More fragments follow. A bytearray grows in place, so adding
+                # them does not copy the message received so far.
+                data = bytearray(data)
+            self.cont_data = [frame.opcode, data]
 
         if frame.fin:
             self.recving_frames = None
@@ -493,7 +498,7 @@ class continuous_frame:
         if data is None:
             raise WebSocketProtocolException("No continuation data available")
         self.cont_data = None
-        frame.data = data[1]
+        frame.data = bytes(data[1])
         if (
             not self.fire_cont_frame
             and data is not None
