@@ -81,10 +81,56 @@ def enableTrace(
         _logger.setLevel(_default_level)
 
 
+# Header values that carry credentials. Trace output is routinely pasted
+# into bug reports and shipped to log aggregators, so these must not reach
+# the log even when the caller opted into tracing the handshake.
+_SENSITIVE_HEADERS = frozenset(
+    {
+        "authorization",
+        "proxy-authorization",
+        "cookie",
+        "set-cookie",
+        "x-api-key",
+    }
+)
+
+
+def redact_sensitive_headers(message: str) -> str:
+    """Copy of a header block with credential values replaced.
+
+    Sensitive header values become ``<redacted>`` and the query string of
+    a request line (which commonly carries a token) is dropped. Header
+    names, the request path and all other lines are kept so the trace
+    stays useful for debugging.
+    """
+    lines = []
+    for line in message.splitlines():
+        name, sep, _ = line.partition(":")
+        if sep and name.strip().lower() in _SENSITIVE_HEADERS:
+            lines.append(f"{name}: <redacted>")
+        elif " HTTP/" in line and "?" in line:
+            head, _, tail = line.partition("?")
+            _, _, version = tail.partition(" ")
+            lines.append(f"{head}?<redacted> {version}" if version else head)
+        else:
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def redact_sensitive_header_dict(headers: dict) -> dict:
+    """Copy of a parsed header dict with credential values replaced, for
+    exception messages that applications log. The original dict (exposed
+    programmatically on the exception) is left untouched."""
+    return {
+        name: "<redacted>" if name.lower() in _SENSITIVE_HEADERS else value
+        for name, value in headers.items()
+    }
+
+
 def dump(title: str, message: str) -> None:
     if _traceEnabled:
         _logger.debug(f"--- {title} ---")
-        _logger.debug(message)
+        _logger.debug(redact_sensitive_headers(message))
         _logger.debug("-----------------------")
 
 

@@ -28,7 +28,7 @@ from ._exceptions import (
     WebSocketException,
     WebSocketProxyException,
 )
-from ._logging import debug, dump, trace
+from ._logging import debug, dump, redact_sensitive_headers, trace
 from ._socket import DEFAULT_SOCKET_OPTION, recv_line, send
 from ._ssl_compat import HAVE_SSL, ssl
 from ._url import get_proxy_info, parse_url
@@ -465,7 +465,7 @@ def read_headers(sock: socket.socket) -> tuple:
             if not status:
                 raise WebSocketException(f"Invalid status line: {line!r}")
             break
-        trace(line)
+        trace(redact_sensitive_headers(line))
         if not status:
             status_info = line.split(" ", 2)
             try:
