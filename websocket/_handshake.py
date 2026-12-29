@@ -28,7 +28,7 @@ from typing import Any, List, Optional
 from ._cookiejar import SimpleCookieJar
 from ._exceptions import WebSocketException, WebSocketBadStatusException
 from ._http import read_headers
-from ._logging import dump, error
+from ._logging import dump, error, redact_sensitive_header_dict
 from ._socket import send
 
 __all__ = ["handshake_response", "handshake", "SUPPORTED_REDIRECT_STATUSES"]
@@ -200,7 +200,7 @@ def _get_resp_headers(
         else:
             response_body = None
         raise WebSocketBadStatusException(
-            f"Handshake status {status} {status_message} -+-+- {resp_headers} -+-+- {response_body.decode('utf-8', errors='replace') if response_body else None}",
+            f"Handshake status {status} {status_message} -+-+- {redact_sensitive_header_dict(resp_headers)} -+-+- {response_body.decode('utf-8', errors='replace') if response_body else None}",
             status,
             status_message,
             resp_headers,
