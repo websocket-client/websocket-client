@@ -7,6 +7,18 @@ import unittest
 
 import websocket
 import websocket._logging as logging_module
+from websocket._exceptions import WebSocketBadStatusException
+from websocket._handshake import _get_resp_headers
+from websocket._http import read_headers
+
+
+class _Sock:
+    def __init__(self, data):
+        self.data = data
+
+    def recv(self, size):
+        chunk, self.data = self.data[:size], self.data[size:]
+        return chunk
 
 
 class LoggingHelperTests(unittest.TestCase):
@@ -79,6 +91,73 @@ class WebSocketModuleTraceTests(unittest.TestCase):
         websocket.trace("not-logged")
         handler.flush()
         self.assertEqual(stream.getvalue(), "")
+
+
+class CredentialRedactionTests(unittest.TestCase):
+    def tearDown(self):
+        websocket.enableTrace(False)
+
+    def _traced(self, fn):
+        stream = io.StringIO()
+        handler = logging.StreamHandler(stream)
+        websocket.enableTrace(True, handler=handler)
+        try:
+            result = fn()
+        finally:
+            handler.flush()
+            websocket.enableTrace(False)
+        return result, stream.getvalue()
+
+    def test_dump_redacts_credentials_and_query(self):
+        _, logged = self._traced(
+            lambda: websocket.dump(
+                "request header",
+                "GET /ws?token=query-secret HTTP/1.1\r\n"
+                "Host: example.com\r\n"
+                "Authorization: Bearer auth-secret\r\n"
+                "Cookie: session=cookie-secret\r\n"
+                "Proxy-Authorization: Basic proxy-secret\r\n\r\n",
+            )
+        )
+        for secret in (
+            "query-secret",
+            "auth-secret",
+            "cookie-secret",
+            "proxy-secret",
+        ):
+            self.assertNotIn(secret, logged)
+        self.assertIn("GET /ws?<redacted> HTTP/1.1", logged)
+        self.assertIn("Host: example.com", logged)
+        self.assertIn("Authorization: <redacted>", logged)
+
+    def test_read_headers_trace_redacts_set_cookie(self):
+        sock = _Sock(
+            b"HTTP/1.1 401 Unauthorized\r\n"
+            b"Set-Cookie: session=set-cookie-secret; Path=/\r\n"
+            b"Content-Length: 2\r\n\r\n{}"
+        )
+        (status, headers, _), logged = self._traced(lambda: read_headers(sock))
+        self.assertEqual(status, 401)
+        self.assertNotIn("set-cookie-secret", logged)
+        self.assertIn("Set-Cookie: <redacted>", logged)
+        # The parsed headers handed to the caller are unchanged.
+        self.assertEqual(headers["set-cookie"], "session=set-cookie-secret; Path=/")
+
+    def test_bad_status_message_redacts_set_cookie(self):
+        sock = _Sock(
+            b"HTTP/1.1 401 Unauthorized\r\n"
+            b"Set-Cookie: session=set-cookie-secret; Path=/\r\n"
+            b"Content-Length: 2\r\n\r\n{}"
+        )
+        with self.assertRaises(WebSocketBadStatusException) as cm:
+            _get_resp_headers(sock, success_statuses=(101,))
+        self.assertNotIn("set-cookie-secret", str(cm.exception))
+        self.assertIn("<redacted>", str(cm.exception))
+        self.assertEqual(
+            cm.exception.resp_headers["set-cookie"],
+            "session=set-cookie-secret; Path=/",
+        )
+
 
 
 if __name__ == "__main__":
