@@ -342,6 +342,16 @@ class frame_buffer:
         has_mask = b2 >> 7 & 1
         length_bits = b2 & 0x7F
 
+        if rsv1 or rsv2 or rsv3:
+            self._lose_sync("rsv is not implemented, yet")
+        if opcode not in ABNF.OPCODES:
+            self._lose_sync(f"Invalid opcode {opcode!r}")
+        if opcode in (ABNF.OPCODE_CLOSE, ABNF.OPCODE_PING, ABNF.OPCODE_PONG):
+            if not fin or length_bits >= ABNF.LENGTH_7:
+                self._lose_sync("Invalid control frame.")
+            if opcode == ABNF.OPCODE_CLOSE and length_bits == 1:
+                self._lose_sync("Invalid close frame.")
+
         self.header = (fin, rsv1, rsv2, rsv3, opcode, has_mask, length_bits)
 
     def has_mask(self) -> Union[bool, int]:
@@ -373,11 +383,12 @@ class frame_buffer:
         self.length = length
 
     def _lose_sync(self, message: str) -> NoReturn:
-        # The length field has been consumed but the payload has not, so the
-        # stream is no longer at a frame boundary. Reading on would parse the
-        # payload as frame headers, letting the peer hide frames inside what
-        # intermediaries see as one frame's data. Fail the connection instead
-        # (RFC 6455 7.1.7): this read and every later one raise.
+        # Header or length bytes have been consumed without the rest of the
+        # frame, so the stream is no longer at a frame boundary. Reading on
+        # would parse the remaining bytes as frame headers, letting the peer
+        # hide frames inside what intermediaries see as one frame's data. Fail
+        # the connection instead (RFC 6455 7.1.7): this read and every later
+        # one raise.
         self.clear()
         self.recv_buffer = []
         self.sync_error = message

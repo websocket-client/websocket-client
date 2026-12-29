@@ -228,6 +228,71 @@ class ABNFTest(unittest.TestCase):
                     ):
                         fb.recv_frame()
 
+    def test_invalid_header_rejected_before_reading_payload(self):
+        hidden = bytes([0x81, 6]) + b"HIDDEN"
+        big_len = (1 << 30).to_bytes(8, "big")
+        cases = (
+            (
+                "oversized_ping_64",
+                bytes([0x80 | ABNF.OPCODE_PING, 127]) + big_len,
+                r"^Invalid control frame\.$",
+            ),
+            (
+                "oversized_close_16",
+                bytes([0x80 | ABNF.OPCODE_CLOSE, 126, 0, 126]),
+                r"^Invalid control frame\.$",
+            ),
+            (
+                "fragmented_pong",
+                bytes([ABNF.OPCODE_PONG, 127]) + big_len,
+                r"^Invalid control frame\.$",
+            ),
+            (
+                "one_byte_close",
+                bytes([0x80 | ABNF.OPCODE_CLOSE, 1, 0x00]),
+                r"^Invalid close frame\.$",
+            ),
+            (
+                "rsv1_set",
+                bytes([0xC0 | ABNF.OPCODE_TEXT, 127]) + big_len,
+                r"^rsv is not implemented, yet$",
+            ),
+            (
+                "rsv2_set",
+                bytes([0xA0 | ABNF.OPCODE_BINARY, 127]) + big_len,
+                r"^rsv is not implemented, yet$",
+            ),
+            (
+                "rsv3_set",
+                bytes([0x90 | ABNF.OPCODE_TEXT, 127]) + big_len,
+                r"^rsv is not implemented, yet$",
+            ),
+            (
+                "reserved_opcode",
+                bytes([0x80 | 0x3, 127]) + big_len,
+                r"^Invalid opcode 3$",
+            ),
+        )
+        for name, frame_head, pattern in cases:
+            with self.subTest(case=name):
+                wire = io.BytesIO(frame_head + hidden * 2)
+                bytes_read = 0
+
+                def recv(n, wire=wire):
+                    nonlocal bytes_read
+                    data = wire.read(n)
+                    if not data:
+                        raise WebSocketConnectionClosedException("end of input")
+                    bytes_read += len(data)
+                    return data
+
+                fb = frame_buffer(recv, False)
+                with self.assertRaisesRegex(WebSocketProtocolException, pattern):
+                    fb.recv_frame()
+                self.assertEqual(bytes_read, 2)
+                with self.assertRaisesRegex(WebSocketProtocolException, "out of sync"):
+                    fb.recv_frame()
+
     def test_frame_buffer_accepts_canonical_lengths(self):
         for length_bits, length in (
             (0, 0),
