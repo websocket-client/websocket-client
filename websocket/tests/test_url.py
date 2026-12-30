@@ -121,6 +121,18 @@ class UrlTest(unittest.TestCase):
         self.assertEqual(p[2], "/r")
         self.assertEqual(p[3], True)
 
+    def test_parse_url_scheme_case_insensitive(self):
+        # URI schemes are case-insensitive (RFC 3986 section 3.1).
+        self.assertEqual(
+            parse_url("WS://www.example.com/r"),
+            parse_url("ws://www.example.com/r"),
+        )
+        self.assertEqual(
+            parse_url("Wss://www.example.com/r"),
+            parse_url("wss://www.example.com/r"),
+        )
+        self.assertRaises(ValueError, parse_url, "HTTP://www.example.com/r")
+
 
 class IsNoProxyHostTest(unittest.TestCase):
     def setUp(self):

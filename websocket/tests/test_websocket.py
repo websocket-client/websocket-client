@@ -751,6 +751,14 @@ class HandshakeTest(unittest.TestCase):
         )
         self.assertIn("Host: example.com", headers)
 
+        # An uppercase scheme is still wss: default port elided and
+        # the Origin uses https.
+        headers, _ = _get_handshake_headers(
+            "/", "WSS://example.com", "example.com", 443, {}
+        )
+        self.assertIn("Host: example.com", headers)
+        self.assertIn("Origin: https://example.com", headers)
+
     def test_handshake_cookie_from_multiple_set_cookie(self):
         """Cookies received as two Set-Cookie headers must reach the next
         handshake's Cookie header uncontaminated (one per domain)."""
