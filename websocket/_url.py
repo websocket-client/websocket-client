@@ -40,6 +40,9 @@ def parse_url(url: str) -> tuple:
         raise ValueError("url is invalid")
 
     scheme, url = url.split(":", 1)
+    # URI schemes are case-insensitive (RFC 3986 section 3.1), so
+    # "WS://..." and "Wss://..." are the same schemes as "ws"/"wss".
+    scheme = scheme.lower()
 
     parsed = urlparse(url, scheme="http")
     if parsed.hostname:

@@ -110,6 +110,10 @@ def _get_handshake_headers(
 
     headers = [f"GET {resource} HTTP/1.1", "Upgrade: websocket"]
     scheme, url = url.split(":", 1)
+    # URI schemes are case-insensitive (RFC 3986 section 3.1); normalize
+    # so "WSS://..." gets the wss default port, https Origin, and
+    # Secure-cookie handling below.
+    scheme = scheme.lower()
     # Omit the port only when it is the default for the URL scheme
     # (ws -> 80, wss -> 443), not whenever it is 80 or 443.
     if port == (443 if scheme == "wss" else 80):
