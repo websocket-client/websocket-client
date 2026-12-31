@@ -391,6 +391,15 @@ class WebSocket:
                 and self.handshake_response.status in SUPPORTED_REDIRECT_STATUSES
             ):
                 raise WebSocketException("Redirect limit exhausted")
+            # A previous connection may have ended mid-frame or mid-message.
+            # Keep the receive options, but start parsing the new stream afresh.
+            self.frame_buffer = frame_buffer(
+                self._recv, self.frame_buffer.skip_utf8_validation
+            )
+            self.cont_frame = continuous_frame(
+                self.cont_frame.fire_cont_frame, self.cont_frame.skip_utf8_validation
+            )
+            self.close_frame = None
             self.connected = True
         except:
             if self.sock:
