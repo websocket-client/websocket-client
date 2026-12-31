@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 #
+import errno
 import os
 import os.path
 import socket
@@ -17,6 +18,7 @@ from websocket._exceptions import (
 )
 from websocket._http import (
     _get_addrinfo_list,
+    _open_socket,
     _start_proxied_socket,
     _tunnel,
     _wrap_sni_socket,
@@ -60,6 +62,21 @@ TEST_WITH_LOCAL_SERVER = LOCAL_WS_SERVER_PORT != "-1"
 
 
 class HttpTest(unittest.TestCase):
+    def test_open_socket_falls_back_after_host_unreachable(self):
+        ipv6 = ("2001:db8::1", 443, 0, 0)
+        ipv4 = ("192.0.2.1", 443)
+        addresses = [
+            (socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ipv6),
+            (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ipv4),
+        ]
+        first, second = mock.Mock(), mock.Mock()
+        first.connect.side_effect = OSError(errno.EHOSTUNREACH, "No route to host")
+        with mock.patch("websocket._http.socket.socket", side_effect=[first, second]):
+            self.assertIs(_open_socket(addresses, [], 5), second)
+        first.connect.assert_called_once_with(ipv6)
+        first.close.assert_called_once_with()
+        second.connect.assert_called_once_with(ipv4)
+
     def test_read_header(self):
         status, header, _ = read_headers(HeaderSockMock("data/header01.txt"))
         self.assertEqual(status, 101)

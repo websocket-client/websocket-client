@@ -242,6 +242,7 @@ def _open_socket(addrinfo_list, sockopt, timeout):
                     errno.ECONNREFUSED,
                     getattr(errno, "WSAECONNREFUSED", errno.ECONNREFUSED),
                     errno.ENETUNREACH,
+                    errno.EHOSTUNREACH,
                 )
                 if error.errno not in eConnRefused:
                     raise error
