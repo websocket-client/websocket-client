@@ -469,8 +469,16 @@ class WebSocketApp:
                 else:
                     self._callback(self.on_open)
 
+                # on_open/on_reconnect may close the connection synchronously.
+                # Do not register a read (or report a disconnect error) after
+                # the callback has intentionally stopped the app.
+                sock = self.sock
+                if not self.keep_running or sock is None:
+                    teardown()
+                    return
+
                 assert dispatcher is not None
-                dispatcher.read(self.sock.sock, read, check)
+                dispatcher.read(sock.sock, read, check)
             except (
                 WebSocketConnectionClosedException,
                 ConnectionRefusedError,

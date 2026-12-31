@@ -1026,6 +1026,100 @@ class WebSocketAppUnitTests(unittest.TestCase):
                 self._assert_run_forever_cleanup(app, sock)
                 app.on_close.assert_called_once_with(app, 1000, "goodbye")
 
+    def test_close_from_on_open_is_graceful(self):
+        for custom_dispatcher in (False, True):
+            for reconnect in (0, 1):
+                with self.subTest(
+                    custom_dispatcher=custom_dispatcher, reconnect=reconnect
+                ):
+                    app = self._build_app()
+                    app.on_open = lambda app: app.close()
+                    app.on_close = mock.Mock()
+                    app.on_error = mock.Mock()
+                    sock = mock.Mock()
+                    sock.close_frame = ABNF(
+                        fin=1,
+                        opcode=ABNF.OPCODE_CLOSE,
+                        data=struct.pack("!H", 1000) + b"goodbye",
+                    )
+                    dispatcher = mock.Mock()
+
+                    with (
+                        mock.patch("websocket._app.WebSocket", return_value=sock),
+                        mock.patch("websocket._app.Dispatcher.read") as read,
+                    ):
+                        result = app.run_forever(
+                            dispatcher=dispatcher if custom_dispatcher else None,
+                            reconnect=reconnect,
+                        )
+
+                    self.assertIs(result, False)
+                    app.on_error.assert_not_called()
+                    read.assert_not_called()
+                    dispatcher.read.assert_not_called()
+                    dispatcher.timeout.assert_not_called()
+                    self._assert_run_forever_cleanup(app, sock)
+                    app.on_close.assert_called_once_with(app, 1000, "goodbye")
+
+    def test_close_from_on_reconnect_does_not_restart_dispatch(self):
+        for custom_dispatcher in (False, True):
+            with self.subTest(custom_dispatcher=custom_dispatcher):
+                app = self._build_app()
+                app.on_open = mock.Mock()
+                app.on_reconnect = mock.Mock(side_effect=lambda app: app.close())
+                app.on_close = mock.Mock()
+                app.on_error = mock.Mock()
+                first_sock = mock.Mock()
+                first_error = ws.WebSocketConnectionClosedException("connection lost")
+                first_sock.recv_data_frame.side_effect = first_error
+                next_sock = mock.Mock()
+                next_sock.close_frame = ABNF(
+                    fin=1,
+                    opcode=ABNF.OPCODE_CLOSE,
+                    data=struct.pack("!H", 1000) + b"goodbye",
+                )
+
+                def read_once(sock, read_callback, check_callback=None):
+                    return read_callback()
+
+                dispatcher = mock.Mock()
+                dispatcher.read.side_effect = read_once
+                with (
+                    mock.patch(
+                        "websocket._app.WebSocket", side_effect=[first_sock, next_sock]
+                    ),
+                    mock.patch(
+                        "websocket._app.Dispatcher.read", side_effect=read_once
+                    ) as read,
+                    mock.patch("websocket._dispatcher.time.sleep") as sleep,
+                ):
+                    result = app.run_forever(
+                        dispatcher=dispatcher if custom_dispatcher else None,
+                        reconnect=1,
+                    )
+                    if custom_dispatcher:
+                        # The dispatcher drives reconnect timers outside run_forever().
+                        dispatcher.timeout.assert_called_once()
+                        delay, reconnector, reconnecting = (
+                            dispatcher.timeout.call_args.args
+                        )
+                        self.assertEqual(delay, 1)
+                        reconnector(reconnecting)
+                        dispatcher.timeout.assert_called_once()
+                        dispatcher.read.assert_called_once()
+                        sleep.assert_not_called()
+                    else:
+                        read.assert_called_once()
+                        sleep.assert_called_once_with(1)
+
+                self.assertIs(result, True)  # The initial connection did fail.
+                app.on_error.assert_called_once_with(app, first_error)
+                app.on_open.assert_called_once_with(app)
+                app.on_reconnect.assert_called_once_with(app)
+                first_sock.shutdown.assert_called_once()
+                self._assert_run_forever_cleanup(app, next_sock)
+                app.on_close.assert_called_once_with(app, 1000, "goodbye")
+
     def test_run_forever_propagates_system_exit(self):
         for custom_dispatcher in (False, True):
             with self.subTest(custom_dispatcher=custom_dispatcher):
