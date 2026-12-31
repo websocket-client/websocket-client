@@ -922,6 +922,24 @@ class WebSocketCoreUnitTests(unittest.TestCase):
         self.assertGreater(length, 0)
         self.assertEqual(trace_mock.call_count, 2)
 
+    def test_reconnect_discards_unfinished_message_and_partial_frame(self):
+        sock = ws.WebSocket()
+        first, second = SockMock(), SockMock()
+        # The socket closes halfway through the final continuation frame.
+        first.add_packet(b"\x01\x03old\x80\x02!")
+        second.add_packet(b"\x81\x03new")
+        with mock.patch(
+            "websocket._core.connect",
+            side_effect=[(s, ("host", 80, "/")) for s in (first, second)],
+        ), mock.patch(
+            "websocket._core.handshake", return_value=handshake_response(101, {}, None)
+        ):
+            sock.connect("ws://host/")
+            with self.assertRaises(ws.WebSocketConnectionClosedException):
+                sock.recv()
+            sock.connect("ws://host/")
+            self.assertEqual(sock.recv(), "new")
+
     def test_connect_handles_redirects(self):
         sock = ws.WebSocket()
         first_socket = mock.Mock()
