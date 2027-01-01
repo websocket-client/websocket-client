@@ -775,9 +775,8 @@ class WebSocketAppUnitTests(unittest.TestCase):
     def test_ping_timeout_uses_elapsed_time_across_clock_adjustments(self):
         frame = ABNF.create_frame(b"hello", ABNF.OPCODE_TEXT)
         for jump, elapsed, timed_out in [(60, 1, False), (-60, 6, True)]:
-            with self.subTest(jump=jump), RunForeverHarness(
-                [(ABNF.OPCODE_TEXT, frame)]
-            ) as harness:
+            script = [(ABNF.OPCODE_TEXT, frame)]
+            with self.subTest(jump=jump), RunForeverHarness(script) as harness:
                 app = self._build_app()
                 errors = []
                 app.on_error = lambda _, error: errors.append(error)
