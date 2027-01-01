@@ -253,7 +253,7 @@ class WebSocketApp:
             return
         while not self.stop_ping.wait(self.ping_interval) and self.keep_running is True:
             if self.sock:
-                self.last_ping_tm = time.time()
+                self.last_ping_tm = time.monotonic()
                 try:
                     debug("Sending ping")
                     self.sock.ping(self.ping_payload)
@@ -507,7 +507,7 @@ class WebSocketApp:
             elif op_code == ABNF.OPCODE_PING:
                 self._callback(self.on_ping, frame.data)
             elif op_code == ABNF.OPCODE_PONG:
-                self.last_pong_tm = time.time()
+                self.last_pong_tm = time.monotonic()
                 self._callback(self.on_pong, frame.data)
             elif op_code == ABNF.OPCODE_CONT and self.on_cont_message:
                 self._callback(self.on_data, frame.data, frame.opcode, frame.fin)
@@ -524,7 +524,7 @@ class WebSocketApp:
         def check() -> bool:
             if self.ping_timeout:
                 has_timeout_expired = (
-                    time.time() - self.last_ping_tm > self.ping_timeout
+                    time.monotonic() - self.last_ping_tm > self.ping_timeout
                 )
                 has_pong_not_arrived_after_last_ping = (
                     self.last_pong_tm - self.last_ping_tm < 0
