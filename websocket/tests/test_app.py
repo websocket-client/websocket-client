@@ -11,6 +11,7 @@ from unittest import mock
 
 import websocket as ws
 from websocket._abnf import ABNF
+from websocket.tests._fakes import RunForeverHarness
 
 """
 test_app.py
@@ -770,6 +771,37 @@ class WebSocketAppUnitTests(unittest.TestCase):
             app.send_text("payload")
         with self.assertRaises(ws.WebSocketConnectionClosedException):
             app.send_bytes(b"payload")
+
+    def test_ping_timeout_uses_elapsed_time_across_clock_adjustments(self):
+        frame = ABNF.create_frame(b"hello", ABNF.OPCODE_TEXT)
+        for jump, elapsed, timed_out in [(60, 1, False), (-60, 6, True)]:
+            script = [(ABNF.OPCODE_TEXT, frame)]
+            with self.subTest(jump=jump), RunForeverHarness(script) as harness:
+                app = self._build_app()
+                errors = []
+                app.on_error = lambda _, error: errors.append(error)
+
+                def send_ping(app):
+                    # Run one ping synchronously, without starting a thread.
+                    app.stop_ping = mock.Mock()
+                    app.stop_ping.wait.side_effect = [False, True]
+                    app.sock.ping = mock.Mock()
+                    app._send_ping()
+                    harness.clock.sleep(elapsed)
+                    wall_time.return_value = harness.clock.now + jump
+
+                def stop_after_frame(app, data):
+                    app.keep_running = False
+
+                app.on_open = send_ping
+                app.on_message = stop_after_frame
+                with mock.patch(
+                    "websocket._app.time.time", return_value=harness.clock.now
+                ) as wall_time:
+                    app.run_forever(ping_timeout=5)
+
+                expected = [ws.WebSocketTimeoutException] if timed_out else []
+                self.assertEqual([type(e) for e in errors], expected)
 
     def test_run_forever_validates_ping_configuration(self):
         app = self._build_app()
